@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IP Reputation Checker</title>
+<style>
+  :root {
+    --bg: #f5f8f6; --card: #ffffff; --ink: #12211b; --muted: #5b6f66;
+    --line: #d6e3db; --emerald: #0f9d6e; --emerald-soft: #e7f6ef;
+    --red: #b42318; --red-soft: #fdeceb; --amber: #b45309; --amber-soft: #fdf3e3;
+    --blue: #1d4ed8; --blue-soft: #e8eefc; --gray-soft: #eef1f0;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 var(--mono); }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 38px 18px 70px; }
+  .kicker { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--emerald); font-weight: 700; }
+  h1 { font-size: clamp(23px, 3.6vw, 31px); margin: 8px 0; letter-spacing: -.02em; line-height: 1.2; }
+  .lede { color: var(--muted); margin: 0 0 22px; max-width: 66ch; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  textarea {
+    width: 100%; min-height: 110px; resize: vertical; background: #fbfdfc; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: 13px/1.7 var(--mono);
+  }
+  textarea:focus, button:focus-visible { outline: 2px solid var(--emerald); outline-offset: 1px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  button {
+    font: 700 13px var(--mono); cursor: pointer; border-radius: 8px; padding: 9px 14px;
+    background: var(--emerald); color: #fff; border: 1px solid var(--emerald);
+  }
+  button.ghost { background: #fff; color: var(--ink); border-color: var(--line); }
+  button:hover { filter: brightness(1.06); }
+  label.toggle { display: flex; gap: 7px; align-items: center; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .ip { border: 1px solid var(--line); border-radius: 10px; padding: 13px; margin-bottom: 11px; background: #fff; }
+  .ip .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .ip .addr { font-size: 15px; font-weight: 700; }
+  .badge { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 99px; }
+  .badge.malicious { background: var(--red-soft); color: var(--red); }
+  .badge.suspicious { background: var(--amber-soft); color: var(--amber); }
+  .badge.low-risk { background: var(--blue-soft); color: var(--blue); }
+  .badge.clean { background: var(--emerald-soft); color: var(--emerald); }
+  .badge.not-applicable { background: var(--gray-soft); color: var(--muted); }
+  .bar { height: 5px; background: var(--gray-soft); border-radius: 99px; margin: 9px 0 10px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: var(--emerald); }
+  .ip.malicious .bar > i { background: var(--red); }
+  .ip.suspicious .bar > i { background: var(--amber); }
+  .ip.low-risk .bar > i { background: var(--blue); }
+  .ip ul { margin: 0; padding-left: 18px; }
+  .ip li { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+  .meta { font-size: 11.5px; color: var(--muted); }
+  .errline { background: var(--red-soft); color: var(--red); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; margin-bottom: 8px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+  code { background: var(--emerald-soft); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">Security tool 08</div>
+  <h1>Is this IP worth trusting?</h1>
+  <p class="lede">Paste addresses and get an instant classification: private, loopback, CGNAT, documentation range, known scanner, or clean public host. Every verdict shows the evidence behind it.</p>
+
+  <div class="card">
+    <h2>Addresses (one per line)</h2>
+    <textarea id="ips" spellcheck="false">8.8.8.8
+45.155.205.233
+192.168.1.10
+203.0.113.9
+100.64.0.5
+2001:db8::1
+not-an-ip</textarea>
+    <div class="row">
+      <button id="run">Check</button>
+      <button class="ghost" id="clear">Clear</button>
+      <label class="toggle"><input type="checkbox" id="sample" /> include sample threat intel</label>
+    </div>
+    <p class="note">The offline checks need no key and no network. "Sample threat intel" shows how API scores are folded in; the real CLI queries AbuseIPDB when you set <code>ABUSEIPDB_API_KEY</code>.</p>
+  </div>
+
+  <div class="card">
+    <h2>Results</h2>
+    <div id="out"><div class="meta">Nothing checked yet.</div></div>
+  </div>
+
+  <footer>
+    CLI: <code>python iprep.py 8.8.8.8 45.155.205.233 --json</code> · <code>python iprep.py --file ips.txt</code><br />
+    Verdicts are evidence, not proof. Never block or accuse on one source alone.
+  </footer>
+</div>
+<script src="iprep.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function render(report) {
+    var out = $("out");
+    if (!report.results.length && !report.errors.length) {
+      out.innerHTML = '<div class="meta">Nothing to check. Add an IP above.</div>';
+      return;
+    }
+    var html = "";
+    report.results.forEach(function (r) {
+      var pct = Math.max(2, Math.min(100, r.score));
+      html += '<div class="ip ' + esc(r.verdict) + '">' +
+        '<div class="head"><span class="addr">' + esc(r.ip) + '</span>' +
+        '<span class="badge ' + esc(r.verdict) + '">' + esc(r.verdict) + '</span>' +
+        '<span class="meta">score ' + r.score + ' · IPv' + r.offline.version + ' · ' + esc(r.offline.scope) + ' · ' + esc(r.source) + '</span></div>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<ul>' + r.reasons.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + '</ul></div>';
+    });
+    report.errors.forEach(function (e) {
+      html += '<div class="errline">' + esc(e.input) + ": " + esc(e.error) + "</div>";
+    });
+    out.innerHTML = html;
+  }
+
+  function run() {
+    var lines = $("ips").value.split(/\r?\n/);
+    try {
+      render(IpEngine.check(lines, $("sample").checked));
+    } catch (e) {
+      $("out").innerHTML = '<div class="errline">Could not check those addresses: ' + esc(e.message || e) + "</div>";
+    }
+  }
+
+  $("run").addEventListener("click", run);
+  $("sample").addEventListener("change", run);
+  $("clear").addEventListener("click", function () {
+    $("ips").value = "";
+    $("out").innerHTML = '<div class="meta">Nothing checked yet.</div>';
+  });
+  window.__ipTest = { run: run, render: render };
+})();
+</script>
+</body>
+</html>
